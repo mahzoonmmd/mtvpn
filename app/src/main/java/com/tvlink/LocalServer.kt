@@ -19,7 +19,7 @@ class LocalServer(private val port: Int, private val onInput: (String) -> String
 
     fun stop() { ss?.close() }
 
-    private fun handle(s: Socket) = s.use {
+    private fun handle(s: Socket): Unit = s.use {
         val r = it.getInputStream().bufferedReader()
         val first = r.readLine() ?: return
         var len = 0
