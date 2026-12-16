@@ -7,7 +7,7 @@ android {
     namespace = "com.tvlink"
     compileSdk = 34
     defaultConfig {
-        applicationId = "com.tvlink"; minSdk = 21; targetSdk = 34; versionCode = 1; versionName = "1.0"
+        applicationId = "com.tvlink"; minSdk = 24; targetSdk = 34; versionCode = 1; versionName = "1.0"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
     buildFeatures { compose = true }
