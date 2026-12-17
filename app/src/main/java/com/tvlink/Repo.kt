@@ -3,6 +3,7 @@ package com.tvlink
 import android.content.Context
 import android.util.Base64
 import java.net.URL
+import java.net.URLDecoder
 
 object Repo {
     private val LINK = Regex("^(vless|vmess|trojan|ss|hysteria2|tuic)://.+")
@@ -10,6 +11,20 @@ object Repo {
 
     fun links(c: Context): List<String> =
         p(c).getString("links", "")!!.lines().filter { it.isNotBlank() }
+
+    data class Server(val link: String, val name: String)
+
+    fun servers(c: Context): List<Server> =
+        links(c).filter { it.startsWith("vless://") }.map { Server(it, nameOf(it)) }
+
+    private fun nameOf(link: String): String {
+        val f = link.substringAfter('#', "")
+        val n = runCatching { URLDecoder.decode(f, "UTF-8") }.getOrDefault(f)
+        return n.ifBlank { link.removePrefix("vless://").substringAfter('@').substringBefore('?') }
+    }
+
+    fun selected(c: Context): String = p(c).getString("sel", "auto")!!
+    fun select(c: Context, v: String) { p(c).edit().putString("sel", v).apply() }
 
     /** Accepts a subscription URL or one/many server links. Returns a status message. */
     fun add(c: Context, input: String): String {

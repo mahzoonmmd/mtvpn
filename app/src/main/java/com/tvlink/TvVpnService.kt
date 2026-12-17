@@ -5,12 +5,12 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.Libv2ray
 import java.security.SecureRandom
-import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -19,6 +19,10 @@ import kotlin.concurrent.thread
 object Core {
     private var ctl: CoreController? = null
     private var inited = false
+
+    /** link -> delay in ms (-1 = failed). Missing = not tested yet. */
+    val pings = mutableStateMapOf<String, Long>()
+    val testing = mutableStateOf(false)
 
     @Synchronized
     fun init(c: Context) {
@@ -38,6 +42,17 @@ object Core {
     fun ping(link: String): Long = try {
         Libv2ray.measureOutboundDelay(VlessConfig.build(link, false), "https://www.gstatic.com/generate_204")
     } catch (e: Throwable) { -1L }
+
+    /** Tests all servers in parallel and stores results in [pings]. */
+    fun pingAll(links: List<String>) {
+        testing.value = true
+        try {
+            val pool = Executors.newFixedThreadPool(8)
+            val jobs = links.take(60).map { l -> pool.submit(Runnable { pings[l] = ping(l) }) }
+            jobs.forEach { runCatching { it.get(45, TimeUnit.SECONDS) } }
+            pool.shutdownNow()
+        } finally { testing.value = false }
+    }
 
     fun start(vpn: VpnService, tunFd: Int, link: String) {
         init(vpn)
@@ -66,16 +81,28 @@ class TvVpnService : VpnService() {
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
         if (i?.action == "stop") { stopVpn(); return START_NOT_STICKY }
-        val links = Repo.links(this).filter { it.startsWith("vless://") }
+        val links = Repo.servers(this).map { it.link }
         if (links.isEmpty()) { error.value = "No VLESS server found"; stopSelf(); return START_NOT_STICKY }
+        if (busy.value) return START_STICKY
+        if (running.value) teardown()   // reconnect with a new choice
         error.value = ""
         busy.value = true
         thread {
             try {
                 Core.init(this)
-                val best = pickBest(links)
-                val link = best?.first ?: links.first()
-                ping.value = best?.second ?: -1L
+                val sel = Repo.selected(this)
+                val link: String
+                if (sel != "auto" && sel in links) {
+                    link = sel
+                    status.value = "Testing server…"
+                    Core.pings[link] = Core.ping(link)
+                } else {
+                    status.value = if (links.size > 1) "Testing ${links.size} servers…" else "Testing server…"
+                    Core.pingAll(links)
+                    link = links.filter { (Core.pings[it] ?: -1L) > 0 }
+                        .minByOrNull { Core.pings[it] ?: Long.MAX_VALUE } ?: links.first()
+                }
+                ping.value = Core.pings[link] ?: -1L
                 status.value = "Connecting…"
                 val fd = Builder().setSession("MTVPN").setMtu(1500)
                     .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0)
@@ -100,23 +127,16 @@ class TvVpnService : VpnService() {
         return START_STICKY
     }
 
-    /** Tests all servers and returns the one with the lowest delay (null = use the first). */
-    private fun pickBest(links: List<String>): Pair<String, Long>? {
-        if (links.size == 1) return null
-        status.value = "Testing ${links.size} servers…"
-        val pool = Executors.newFixedThreadPool(8)
-        val jobs = links.take(60).map { l -> pool.submit(Callable<Pair<String, Long>> { l to Core.ping(l) }) }
-        val ok = jobs.mapNotNull { runCatching { it.get(45, TimeUnit.SECONDS) }.getOrNull() }
-            .filter { it.second > 0 }
-        pool.shutdownNow()
-        return ok.minByOrNull { it.second }
-    }
-
-    private fun stopVpn() {
+    private fun teardown() {
         Core.stop()
         runCatching { tun?.close() }; tun = null
         running.value = false
-        status.value = ""; country.value = ""; ping.value = -1L
+        country.value = ""; ping.value = -1L
+    }
+
+    private fun stopVpn() {
+        teardown()
+        status.value = ""
         stopSelf()
     }
 
