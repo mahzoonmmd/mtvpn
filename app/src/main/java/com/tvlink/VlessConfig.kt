@@ -7,7 +7,7 @@ import java.net.URLDecoder
 
 /** Turns a vless:// link into a complete Xray config (TUN inbound + proxy outbound). */
 object VlessConfig {
-    fun build(link: String): String {
+    fun build(link: String, full: Boolean = true): String {
         val raw = link.trim().removePrefix("vless://").substringBefore('#')
         val main = raw.substringBefore('?')
         val q = raw.substringAfter('?', "")
@@ -70,10 +70,14 @@ object VlessConfig {
             .put("settings", JSONObject().put("name", "xray0").put("mtu", 1500).put("userLevel", 8))
             .put("sniffing", sniff)
 
+        val socks = JSONObject().put("tag", "socks-in").put("protocol", "socks")
+            .put("listen", "127.0.0.1").put("port", Geo.SOCKS_PORT)
+            .put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "warning"))
             .put("dns", JSONObject().put("hosts", hosts).put("servers", JSONArray(listOf("1.1.1.1", "8.8.8.8"))))
-            .put("inbounds", JSONArray().put(tun))
+            .put("inbounds", JSONArray().apply { if (full) { put(tun); put(socks) } })
             .put("outbounds", JSONArray().put(proxy)
                 .put(JSONObject().put("tag", "direct").put("protocol", "freedom"))
                 .put(JSONObject().put("tag", "block").put("protocol", "blackhole")))

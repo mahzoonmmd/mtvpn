@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.NetworkInterface
@@ -54,6 +55,12 @@ class MainActivity : ComponentActivity() {
         .firstOrNull { !it.isLoopbackAddress && it.hostAddress?.contains('.') == true }
         ?.hostAddress ?: "no network"
 
+    private fun connectedLabel(): String {
+        val c = TvVpnService.country.value
+        val p = TvVpnService.ping.value
+        return "● Connected" + (if (c.isNotEmpty()) "   $c" else "") + (if (p > 0) "   •   $p ms" else "")
+    }
+
     private fun startVpn() = startService(Intent(this, TvVpnService::class.java))
 
     @Composable
@@ -72,11 +79,14 @@ class MainActivity : ComponentActivity() {
                 Text("Open on your phone:  http://${ip()}:$port", fontSize = 20.sp, color = Color(0xFFA29BFE))
                 Spacer(Modifier.height(4.dp))
                 val err = TvVpnService.error.value
-                Text("$count server(s)  •  ${if (err.isNotEmpty()) err else msg}", fontSize = 16.sp, color = Color(0xFF8A90A6))
+                val st = TvVpnService.status.value
+                Text("$count server(s)  •  ${err.ifEmpty { st.ifEmpty { msg } }}", fontSize = 16.sp,
+                    color = Color(0xFF8A90A6), textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 900.dp).padding(horizontal = 24.dp))
                 Spacer(Modifier.height(40.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    TvButton(if (on) "Disconnect" else "Connect", true, Modifier.focusRequester(fr)) {
-                        if (on) startService(Intent(this@MainActivity, TvVpnService::class.java).setAction("stop"))
+                    TvButton(if (TvVpnService.busy.value) "Connecting…" else if (on) "Disconnect" else "Connect", true, Modifier.focusRequester(fr)) {
+                        if (TvVpnService.busy.value) Unit else if (on) startService(Intent(this@MainActivity, TvVpnService::class.java).setAction("stop"))
                         else if (count == 0) msg = "Add a server from your phone first"
                         else VpnService.prepare(this@MainActivity)?.let { perm.launch(it) } ?: startVpn()
                     }
@@ -86,7 +96,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Spacer(Modifier.height(24.dp))
-                Text(if (on) "● Connected" else "○ Not connected", fontSize = 18.sp,
+                Text(if (on) connectedLabel() else "○ Not connected", fontSize = 22.sp,
                     color = if (on) Color(0xFF7CFFB2) else Color(0xFF8A90A6))
             }
         }
